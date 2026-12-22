@@ -1487,7 +1487,9 @@ def test_unordered_destination_reads_both_streams_concurrently():
         yield _stream_response(batch)
 
     client.read_rows.side_effect = [responses(batch) for batch in batches]
-    result = list(iterator.to_arrow_iterable(bqstorage_client=client, max_stream_count=2))
+    result = list(
+        iterator.to_arrow_iterable(bqstorage_client=client, max_stream_count=2)
+    )
     assert sorted(_values(result)) == [1, 2, 3, 4, 5]
     assert client.create_read_session.call_args.kwargs["max_stream_count"] == 2
 
