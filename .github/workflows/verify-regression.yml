@@ -21,6 +21,7 @@ jobs:
         run: pip install -q -e '.[all]' 'pytest<9' pytest-cov pytest-xdist freezegun google-cloud-testutils black==23.7.0 flake8 ruff
       - name: Verify the single reader fails the overlap check
         run: |
+          (cd packages/google-cloud-bigquery && flake8 google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py && black --check --diff google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py)
           git restore --source=73870ee7797ae9a93a55de097c41522e25885db8 -- packages/google-cloud-bigquery/google/cloud/bigquery/_arrow_query.py packages/google-cloud-bigquery/google/cloud/bigquery/table.py
           cd packages/google-cloud-bigquery
           files='google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py'

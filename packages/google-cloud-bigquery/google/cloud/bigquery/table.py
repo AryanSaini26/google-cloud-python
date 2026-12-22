@@ -2313,7 +2313,9 @@ class RowIterator(HTTPIterator):
         First processes inline Arrow data in the initial page response (if present),
         updating row offset and total row counts. If more rows remain, streams
         remaining batches using the BigQuery Read API default job stream
-        (``projects/.../locations/.../jobs/.../streams/_default``).
+        (``projects/.../locations/.../jobs/.../streams/_default``) or a read
+        session for an explicit destination. Unordered destinations use up
+        to eight concurrent readers, with one response per active stream.
 
         Args:
             bqstorage_client (Optional[bigquery_storage.BigQueryReadClient]):

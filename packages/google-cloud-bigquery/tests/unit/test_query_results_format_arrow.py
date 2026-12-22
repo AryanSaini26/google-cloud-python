@@ -1492,6 +1492,19 @@ def test_unordered_destination_reads_both_streams_concurrently():
     assert client.create_read_session.call_args.kwargs["max_stream_count"] == 2
 
 
+def test_unordered_destination_reads_more_streams_than_workers():
+    iterator, client = _destination_iterator([1])
+    session = client.create_read_session.return_value
+    session.streams = [mock.Mock() for _ in range(10)]
+    _, batches = _arrow_pages(*([1] * 10))
+    for index, stream in enumerate(session.streams):
+        stream.name = str(index)
+    client.read_rows.side_effect = [iter([_stream_response(b)]) for b in batches]
+    result = list(iterator.to_arrow_iterable(bqstorage_client=client))
+    assert sorted(_values(result)) == list(range(1, 11))
+    assert client.read_rows.call_count == 10
+
+
 def test_unordered_destination_cancels_all_readers_on_close():
     iterator, client = _destination_iterator([2])
     session = client.create_read_session.return_value
@@ -1517,18 +1530,19 @@ def test_unordered_destination_cancels_other_streams_on_error():
     session.streams[1].name = "second"
     readers = [mock.MagicMock(), mock.MagicMock()]
     client.read_rows.side_effect = readers
+    started = threading.Event()
     stopped = threading.Event()
 
     def fail(_):
+        assert started.wait(5)
         raise ValueError("bad stream")
 
-    def wait_for_cancel():
-        if not stopped.wait(5):
-            raise AssertionError("reader was not cancelled")
-        yield None
+    def wait_for_cancel(_):
+        started.set()
+        assert stopped.wait(5)
 
     readers[0].__iter__.return_value = map(fail, [None])
-    readers[1].__iter__.return_value = wait_for_cancel()
+    readers[1].__iter__.return_value = map(wait_for_cancel, [None])
     readers[1].cancel.side_effect = stopped.set
     with pytest.raises(ValueError, match="bad stream"):
         list(iterator._download_arrow_from_job_id(client))
