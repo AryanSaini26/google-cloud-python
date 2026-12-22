@@ -2273,6 +2273,7 @@ class RowIterator(HTTPIterator):
         if self._query_results_format == QueryResultsFormat.ARROW.value:
             return self._download_arrow_from_job_id(
                 bqstorage_client=bqstorage_client,
+                max_stream_count=max_stream_count,
                 timeout=timeout,
             )
 
@@ -2305,6 +2306,7 @@ class RowIterator(HTTPIterator):
         self,
         bqstorage_client: Optional["bigquery_storage.BigQueryReadClient"] = None,
         timeout: Optional[float] = None,
+        max_stream_count: Optional[int] = None,
     ) -> Iterator["pyarrow.RecordBatch"]:
         """Yield Arrow record batches for query results formatted as ARROW.
 
@@ -2324,7 +2326,10 @@ class RowIterator(HTTPIterator):
             pyarrow.RecordBatch: Record batches generated from the query result.
         """
         return _arrow_query.download_arrow_from_job(
-            self, bqstorage_client=bqstorage_client, timeout=timeout
+            self,
+            bqstorage_client=bqstorage_client,
+            timeout=timeout,
+            max_stream_count=max_stream_count,
         )
 
     # If changing the signature of this method, make sure to apply the same
