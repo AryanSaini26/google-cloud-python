@@ -184,6 +184,7 @@ def _open_job_stream(
 
 def _read_destination_streams(client, streams, timeout):
     """Read at most one response ahead per active stream."""
+    max_readers = min(8, len(streams))
     streams = iter(streams)
     pending = {}
     active = []
@@ -198,9 +199,9 @@ def _read_destination_streams(client, streams, timeout):
         pending[pool.submit(next, responses, None)] = reader, responses
 
     # Bound the number of live RPCs even when the service returns many streams.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_readers) as pool:
         try:
-            for _ in range(8):
+            for _ in range(max_readers):
                 start_stream()
             while pending:
                 done, _ = concurrent.futures.wait(
@@ -241,7 +242,6 @@ def _open_destination_stream(
     table is empty and the session has no streams.
     """
     from google.cloud import bigquery_storage
-
     from google.cloud.bigquery._pandas_helpers import determine_requested_streams
 
     session = bqstorage_client.create_read_session(

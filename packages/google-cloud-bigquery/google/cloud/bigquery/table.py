@@ -2321,6 +2321,8 @@ class RowIterator(HTTPIterator):
                 Storage client that the BigQuery client shares is used.
             timeout (Optional[float]):
                 Timeout in seconds for read operations.
+            max_stream_count (Optional[int]):
+                Maximum streams for an unordered, explicit destination table.
 
         Yields:
             pyarrow.RecordBatch: Record batches generated from the query result.

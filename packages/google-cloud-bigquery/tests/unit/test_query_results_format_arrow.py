@@ -1510,6 +1510,31 @@ def test_unordered_destination_cancels_all_readers_on_close():
         reader.cancel.assert_called_once_with()
 
 
+def test_unordered_destination_cancels_other_streams_on_error():
+    iterator, client = _destination_iterator([2])
+    session = client.create_read_session.return_value
+    session.streams.append(mock.Mock())
+    session.streams[1].name = "second"
+    readers = [mock.MagicMock(), mock.MagicMock()]
+    client.read_rows.side_effect = readers
+    stopped = threading.Event()
+
+    def fail(_):
+        raise ValueError("bad stream")
+
+    def wait_for_cancel():
+        if not stopped.wait(5):
+            raise AssertionError("reader was not cancelled")
+        yield None
+
+    readers[0].__iter__.return_value = map(fail, [None])
+    readers[1].__iter__.return_value = wait_for_cancel()
+    readers[1].cancel.side_effect = stopped.set
+    with pytest.raises(ValueError, match="bad stream"):
+        list(iterator._download_arrow_from_job_id(client))
+    readers[1].cancel.assert_called_once_with()
+
+
 def test_download_arrow_explicit_destination_reads_a_read_session():
     iterator, bqstorage_client = _destination_iterator([10, 15])
     iterator._preserve_order = True

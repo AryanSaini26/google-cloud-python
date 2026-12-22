@@ -18,12 +18,38 @@ jobs:
           python-version: '3.12'
       - name: Install BigQuery dependencies
         working-directory: packages/google-cloud-bigquery
-        run: pip install -q -e '.[all]' 'pytest<9' pytest-cov pytest-xdist freezegun google-cloud-testutils black
+        run: pip install -q -e '.[all]' 'pytest<9' pytest-cov pytest-xdist freezegun google-cloud-testutils black ruff
       - name: Verify the single reader fails the overlap check
         run: |
           git restore --source=73870ee7797ae9a93a55de097c41522e25885db8 -- packages/google-cloud-bigquery/google/cloud/bigquery/_arrow_query.py packages/google-cloud-bigquery/google/cloud/bigquery/table.py
           cd packages/google-cloud-bigquery
-          if python -m pytest -q tests/unit/test_query_results_format_arrow.py -k reads_both_streams >/tmp/base 2>&1; then exit 1; fi
+          if python -m pytest -q tests/unit/test_query_results_format_arrow.py
+          ruff check google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py
+          ruff format --diff google/cloud/bigquery/_arrow_query.py tests/unit/test_query_results_format_arrow.py || true
+          python - <<'PY'
+          from tests.unit.test_query_results_format_arrow import _destination_iterator, _arrow_pages, _stream_response
+          from unittest.mock import Mock
+          import time, statistics
+          _, batches = _arrow_pages(*([4096]*32))
+          def delayed(batch_list):
+              for batch in batch_list:
+                  time.sleep(0.01)
+                  yield _stream_response(batch)
+          for n in [1,4]:
+              times = []
+              for _ in range(5):
+                  it, client = _destination_iterator([1])
+                  streams = [Mock() for i in range(n)]
+                  for i, stream in enumerate(streams):
+                      stream.name = str(i)
+                  client.create_read_session.return_value.streams = streams
+                  client.read_rows.side_effect = [delayed(batches[i::n]) for i in range(n)]
+                  start = time.perf_counter()
+                  rows = sum(batch.num_rows for batch in it._download_arrow_from_job_id(client))
+                  times.append(time.perf_counter()-start)
+                  assert rows == 4096*32
+              print("SIMULATED READ seconds", n, statistics.median(times))
+          PY -k reads_both_streams >/tmp/base 2>&1; then exit 1; fi
           tail -40 /tmp/base
           grep BrokenBarrierError /tmp/base
           git restore --source=HEAD -- google
