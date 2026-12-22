@@ -18,11 +18,15 @@ jobs:
           python-version: '3.12'
       - name: Install BigQuery dependencies
         working-directory: packages/google-cloud-bigquery
-        run: pip install -q -e '.[all]' 'pytest<9' pytest-cov pytest-xdist freezegun google-cloud-testutils black ruff
+        run: pip install -q -e '.[all]' 'pytest<9' pytest-cov pytest-xdist freezegun google-cloud-testutils black==23.7.0 flake8 ruff
       - name: Verify the single reader fails the overlap check
         run: |
           git restore --source=73870ee7797ae9a93a55de097c41522e25885db8 -- packages/google-cloud-bigquery/google/cloud/bigquery/_arrow_query.py packages/google-cloud-bigquery/google/cloud/bigquery/table.py
           cd packages/google-cloud-bigquery
+          files='google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py'
+          git restore --source=73870ee7797ae9a93a55de097c41522e25885db8 -- tests/unit/test_query_results_format_arrow.py
+          ruff check --output-format=json --exit-zero $files > /tmp/oldlint
+          git restore --source=HEAD -- tests/unit/test_query_results_format_arrow.py
           if python -m pytest -q tests/unit/test_query_results_format_arrow.py -k reads_both_streams >/tmp/base 2>&1; then exit 1; fi
           tail -40 /tmp/base
           grep BrokenBarrierError /tmp/base
@@ -31,8 +35,17 @@ jobs:
         working-directory: packages/google-cloud-bigquery
         run: |
           python -m pytest -q tests/unit/test_query_results_format_arrow.py
-          ruff check google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py
-          ruff format --diff google/cloud/bigquery/_arrow_query.py tests/unit/test_query_results_format_arrow.py || true
+          files='google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py'
+          ruff check --output-format=json --exit-zero $files > /tmp/newlint
+          python - <<'PY'
+          from collections import Counter
+          import json
+          def findings(name):
+              return Counter((x["filename"], x["code"], x["message"]) for x in json.load(open(name)))
+          print("BASE LINT", findings("/tmp/oldlint"))
+          print("NEW LINT", findings("/tmp/newlint"))
+          assert not findings("/tmp/newlint") - findings("/tmp/oldlint")
+          PY
           python - <<'PY'
           from tests.unit.test_query_results_format_arrow import _destination_iterator, _arrow_pages, _stream_response
           from unittest.mock import Mock
@@ -58,3 +71,5 @@ jobs:
               print("SIMULATED READ seconds", n, statistics.median(times))
           PY
           python -m pytest -q tests/unit --cov=google.cloud.bigquery._arrow_query --cov-report=term-missing
+          flake8 $files
+          black --check --diff $files
