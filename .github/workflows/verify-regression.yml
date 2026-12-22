@@ -26,6 +26,7 @@ jobs:
           files='google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py'
           git restore --source=73870ee7797ae9a93a55de097c41522e25885db8 -- tests/unit/test_query_results_format_arrow.py
           ruff check --output-format=json --exit-zero $files > /tmp/oldlint
+          python -m pytest -q tests/unit --cov=google/cloud/bigquery --cov=tests/unit --cov-config=.coveragerc --cov-report=json:/tmp/before.json --cov-fail-under=0
           git restore --source=HEAD -- tests/unit/test_query_results_format_arrow.py
           if python -m pytest -q tests/unit/test_query_results_format_arrow.py -k reads_both_streams >/tmp/base 2>&1; then exit 1; fi
           tail -40 /tmp/base
@@ -70,6 +71,17 @@ jobs:
                   assert rows == 4096*32
               print("SIMULATED READ seconds", n, statistics.median(times))
           PY
-          python -m pytest -q tests/unit --cov=google.cloud.bigquery._arrow_query --cov-report=term-missing
+          python -m pytest -q tests/unit --cov=google/cloud/bigquery --cov=tests/unit --cov-config=.coveragerc --cov-report=json:/tmp/after.json --cov-fail-under=0
+          python - <<'PY'
+          import json, subprocess
+          old = json.load(open("/tmp/before.json"))
+          new = json.load(open("/tmp/after.json"))
+          for data in (old,new):
+              print("COVERAGE",data["totals"])
+          for path in ['google/cloud/bigquery/_arrow_query.py','google/cloud/bigquery/table.py','tests/unit/test_query_results_format_arrow.py']:
+              for data in (old,new):
+                  print(path, data["files"][path]["summary"], data["files"][path]["missing_lines"][:25])
+          assert new["totals"]["percent_covered"] >= old["totals"]["percent_covered"]
+          PY
           flake8 $files
           black --check --diff $files
