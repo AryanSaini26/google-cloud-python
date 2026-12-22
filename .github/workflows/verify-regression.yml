@@ -23,7 +23,14 @@ jobs:
         run: |
           git restore --source=73870ee7797ae9a93a55de097c41522e25885db8 -- packages/google-cloud-bigquery/google/cloud/bigquery/_arrow_query.py packages/google-cloud-bigquery/google/cloud/bigquery/table.py
           cd packages/google-cloud-bigquery
-          if python -m pytest -q tests/unit/test_query_results_format_arrow.py
+          if python -m pytest -q tests/unit/test_query_results_format_arrow.py -k reads_both_streams >/tmp/base 2>&1; then exit 1; fi
+          tail -40 /tmp/base
+          grep BrokenBarrierError /tmp/base
+          git restore --source=HEAD -- google
+      - name: Arrow tests and BigQuery unit suite
+        working-directory: packages/google-cloud-bigquery
+        run: |
+          python -m pytest -q tests/unit/test_query_results_format_arrow.py
           ruff check google/cloud/bigquery/_arrow_query.py google/cloud/bigquery/table.py tests/unit/test_query_results_format_arrow.py
           ruff format --diff google/cloud/bigquery/_arrow_query.py tests/unit/test_query_results_format_arrow.py || true
           python - <<'PY'
@@ -49,12 +56,5 @@ jobs:
                   times.append(time.perf_counter()-start)
                   assert rows == 4096*32
               print("SIMULATED READ seconds", n, statistics.median(times))
-          PY -k reads_both_streams >/tmp/base 2>&1; then exit 1; fi
-          tail -40 /tmp/base
-          grep BrokenBarrierError /tmp/base
-          git restore --source=HEAD -- google
-      - name: Arrow tests and BigQuery unit suite
-        working-directory: packages/google-cloud-bigquery
-        run: |
-          python -m pytest -q tests/unit/test_query_results_format_arrow.py
-          python -m pytest -q tests/unit
+          PY
+          python -m pytest -q tests/unit --cov=google.cloud.bigquery._arrow_query --cov-report=term-missing
