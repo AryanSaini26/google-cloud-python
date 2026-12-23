@@ -1,0 +1,70 @@
+name: Verify mixed-dialect UNNEST
+on:
+  push:
+    branches: [verify-fix-dialect-unnest-validation]
+permissions:
+  contents: read
+jobs:
+  dialect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/sqlalchemy-bigquery
+    strategy:
+      fail-fast: false
+      matrix:
+        sa: ["1.4", "2.0"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+          sparse-checkout: packages/sqlalchemy-bigquery
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+      - name: Install package and test extras
+        run: |
+          uv pip install --system mock asyncmock pytest pytest-cov pytest-asyncio -e '.[geography,alembic,tests,bqstorage]' 'SQLAlchemy==${{ matrix.sa }}.*' 'ruff==0.14.14' 'flake8==6.1.0' -c testing/constraints-3.12.txt
+      - name: Verify regression on main
+        run: |
+          cp sqlalchemy_bigquery/base.py /tmp/fixed.py
+          git show 2be9dd66cf1131162551efeb7d56c7498fb235c1:packages/sqlalchemy-bigquery/sqlalchemy_bigquery/base.py > sqlalchemy_bigquery/base.py
+          if python -m pytest -q tests/unit/test_sqlalchemy_bigquery.py -k postgresql_unnest >/tmp/repro 2>&1; then exit 1; fi
+          tail -30 /tmp/repro
+          cp /tmp/fixed.py sqlalchemy_bigquery/base.py
+          grep -q 'argument to unnest must have an ARRAY type' /tmp/repro
+      - name: Check package style
+        if: always()
+        run: |
+          ruff check --select I --target-version py311 --line-length=88 sqlalchemy_bigquery/base.py tests/unit/test_sqlalchemy_bigquery.py
+          ruff format --diff --target-version py311 --line-length=88 sqlalchemy_bigquery/base.py tests/unit/test_sqlalchemy_bigquery.py
+          flake8 sqlalchemy_bigquery/base.py tests/unit/test_sqlalchemy_bigquery.py
+      - name: Test all UNNEST cases
+        if: always()
+        run: python -m pytest -q tests/unit -k unnest
+      - name: Compare full unit suite and coverage
+        if: always()
+        run: |
+          cp sqlalchemy_bigquery/base.py /tmp/after.py
+          cp tests/unit/test_sqlalchemy_bigquery.py /tmp/aftertest.py
+          for rev in before after; do
+            if [ "$rev" = before ]; then
+              git show 2be9dd66cf1131162551efeb7d56c7498fb235c1:packages/sqlalchemy-bigquery/sqlalchemy_bigquery/base.py > sqlalchemy_bigquery/base.py
+              git show 2be9dd66cf1131162551efeb7d56c7498fb235c1:packages/sqlalchemy-bigquery/tests/unit/test_sqlalchemy_bigquery.py > tests/unit/test_sqlalchemy_bigquery.py
+            else
+              cp /tmp/after.py sqlalchemy_bigquery/base.py
+              cp /tmp/aftertest.py tests/unit/test_sqlalchemy_bigquery.py
+            fi
+            echo "$rev"
+            python -m pytest -q tests/unit --cov=sqlalchemy_bigquery --cov=tests/unit --cov-report=json:/tmp/$rev.cov --cov-fail-under=0 >/tmp/$rev.log 2>&1 || tail -45 /tmp/$rev.log
+            tail -3 /tmp/$rev.log
+            jq '.totals.percent_covered, .files["sqlalchemy_bigquery/base.py"].missing_lines, .files["sqlalchemy_bigquery/base.py"].missing_branches' /tmp/$rev.cov
+          done
+          git diff --exit-code -- sqlalchemy_bigquery/base.py tests/unit/test_sqlalchemy_bigquery.py
+          grep -q ' passed' /tmp/after.log
+          ! grep -Eq '^FAILED |^ERROR |[0-9]+ failed' /tmp/after.log
