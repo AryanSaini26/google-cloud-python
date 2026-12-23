@@ -1,0 +1,62 @@
+name: Verify BigQuery parameter round trip
+on:
+  push:
+    branches: [verify-fix-empty-struct-array-parameters]
+permissions:
+  contents: read
+jobs:
+  bigquery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/google-cloud-bigquery
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+          sparse-checkout: packages/google-cloud-bigquery
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+      - name: Install BigQuery with all extras
+        run: |
+          uv pip install --system -c testing/constraints-3.12.txt 'pytest<9' google-cloud-testutils pytest-cov pytest-xdist freezegun -e '.[all]' black==23.7.0 ruff
+      - name: Verify public API before and after
+        run: |
+          export PYTHONPATH=$PWD
+          cat >/tmp/roundtrip.py <<'PY'
+          from google.cloud import bigquery
+          
+          item = bigquery.StructQueryParameterType(
+              bigquery.ScalarQueryParameterType("INT64", name="id")
+          )
+          param = bigquery.ArrayQueryParameter("rows", item, [])
+          config = bigquery.QueryJobConfig(query_parameters=[param])
+          assert config.query_parameters[0].to_api_repr() == param.to_api_repr()
+          PY
+          cp google/cloud/bigquery/query.py /tmp/fixed.py
+          git show 7beeacea56dfe3fc47227283bde559475f70a4eb:packages/google-cloud-bigquery/google/cloud/bigquery/query.py > google/cloud/bigquery/query.py
+          if python /tmp/roundtrip.py > /tmp/before 2>&1; then exit 1; fi
+          cat /tmp/before
+          cp /tmp/fixed.py google/cloud/bigquery/query.py
+          grep -Fq 'Missing detailed struct item type info' /tmp/before
+          python /tmp/roundtrip.py
+          git diff --exit-code
+      - name: Formatting and imports
+        if: always()
+        run: |
+          black --check --diff google/cloud/bigquery/query.py tests/unit/test_query.py
+          ruff check google/cloud/bigquery/query.py tests/unit/test_query.py
+      - name: Parameter tests
+        if: always()
+        run: python -m pytest -q tests/unit/test_query.py
+      - name: All BigQuery unit tests
+        if: always()
+        run: |
+          python -m pytest -n 4 -q tests/unit > /tmp/results 2>&1 || { tail -65 /tmp/results; exit 1; }
+          tail -6 /tmp/results
