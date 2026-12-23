@@ -1308,9 +1308,11 @@ class Test_ArrayQueryParameter(unittest.TestCase):
         self.assertEqual(param.values, [1, None])
 
     def test_from_api_repr_w_empty_struct_array(self):
-        from google.cloud.bigquery.query import ArrayQueryParameterType
-        from google.cloud.bigquery.query import ScalarQueryParameterType
-        from google.cloud.bigquery.query import StructQueryParameterType
+        from google.cloud.bigquery.query import (
+            ArrayQueryParameterType,
+            ScalarQueryParameterType,
+            StructQueryParameterType,
+        )
 
         item_type = StructQueryParameterType(
             ScalarQueryParameterType("INT64", name="id"),

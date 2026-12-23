@@ -25,7 +25,7 @@ jobs:
           enable-cache: false
       - name: Install BigQuery with all extras
         run: |
-          uv pip install --system -c testing/constraints-3.12.txt 'pytest<9' google-cloud-testutils pytest-cov pytest-xdist freezegun -e '.[all]' black==23.7.0 ruff
+          uv pip install --system -c testing/constraints-3.12.txt 'pytest<9' google-cloud-testutils pytest-cov pytest-xdist freezegun -e '.[all]' black==23.7.0 ruff flake8
       - name: Verify public API before and after
         run: |
           export PYTHONPATH=$PWD
@@ -47,16 +47,30 @@ jobs:
           grep -Fq 'Missing detailed struct item type info' /tmp/before
           python /tmp/roundtrip.py
           git diff --exit-code
-      - name: Formatting and imports
-        if: always()
+      - name: Compare package coverage and import diagnostics
         run: |
-          black --check --diff google/cloud/bigquery/query.py tests/unit/test_query.py
-          ruff check google/cloud/bigquery/query.py tests/unit/test_query.py
+          cp google/cloud/bigquery/query.py /tmp/fixed.py
+          cp tests/unit/test_query.py /tmp/fixed_test.py
+          for rev in before after; do
+            if [ "$rev" = before ]; then
+              git show 7beeacea56dfe3fc47227283bde559475f70a4eb:packages/google-cloud-bigquery/google/cloud/bigquery/query.py >google/cloud/bigquery/query.py
+              git show 7beeacea56dfe3fc47227283bde559475f70a4eb:packages/google-cloud-bigquery/tests/unit/test_query.py >tests/unit/test_query.py
+            else
+              cp /tmp/fixed.py google/cloud/bigquery/query.py
+              cp /tmp/fixed_test.py tests/unit/test_query.py
+            fi
+            echo "$rev"
+            ruff check --output-format json google/cloud/bigquery/query.py tests/unit/test_query.py > /tmp/$rev.json || test $? = 1
+            jq -r '.[] | [.filename,.code,.message] | @tsv' /tmp/$rev.json | sort | uniq -c | tee /tmp/$rev.lint
+            python -m pytest -n 4 -q --cov=google/cloud/bigquery --cov=tests/unit --cov-fail-under=0 --cov-report=json:/tmp/$rev.cov tests/unit > /tmp/results 2>&1 || { tail -65 /tmp/results; exit 1; }
+            tail -5 /tmp/results
+            jq '.totals.percent_covered' /tmp/$rev.cov
+          done
+          diff -u /tmp/{before,after}.lint
+          git diff --exit-code
+      - name: Formatting and lint
+        run: |
+          black --check google/cloud/bigquery/query.py tests/unit/test_query.py
+          flake8 google/cloud/bigquery/query.py tests/unit/test_query.py
       - name: Parameter tests
-        if: always()
         run: python -m pytest -q tests/unit/test_query.py
-      - name: All BigQuery unit tests
-        if: always()
-        run: |
-          python -m pytest -n 4 -q tests/unit > /tmp/results 2>&1 || { tail -65 /tmp/results; exit 1; }
-          tail -6 /tmp/results
