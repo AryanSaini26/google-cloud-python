@@ -223,7 +223,9 @@ def test_unnest_checks_replaced_argument():
     items = sqlalchemy.column("items", sqlalchemy.ARRAY(sqlalchemy.Integer))
     scalar = sqlalchemy.column("item", sqlalchemy.Integer)
     expression = sqlalchemy.sql.visitors.replacement_traverse(
-        sqlalchemy.func.unnest(items), {}, lambda node: scalar if node is items else None
+        sqlalchemy.func.unnest(items),
+        {},
+        lambda node: scalar if node is items else None,
     )
 
     with pytest.raises(TypeError, match="must have an ARRAY type"):
