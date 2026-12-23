@@ -73,10 +73,13 @@ jobs:
             echo "$rev"
             ruff check --output-format json google/cloud/bigquery/query.py tests/unit/test_query.py > /tmp/$rev.json || test $? = 1
             jq -r '.[] | [.filename,.code,.message] | @tsv' /tmp/$rev.json | sort | uniq -c | tee /tmp/$rev.lint
-            python -m pytest -n 4 -q --cov=google/cloud/bigquery --cov=tests/unit --cov-fail-under=0 --cov-report=json:/tmp/$rev.cov tests/unit > /tmp/results 2>&1 || { tail -65 /tmp/results; exit 1; }
+            python -m pytest -q --cov=google/cloud/bigquery --cov=tests/unit --cov-fail-under=0 --cov-report=json:/tmp/$rev.cov tests/unit > /tmp/results 2>&1 || { tail -65 /tmp/results; exit 1; }
             tail -5 /tmp/results
-            jq '.totals.percent_covered' /tmp/$rev.cov
+            jq '.totals' /tmp/$rev.cov
+            jq -r '.files | to_entries[] | [.key, .value.summary.missing_lines, .value.summary.missing_branches] | @tsv' /tmp/$rev.cov | sort > /tmp/$rev.counts
+            jq -c '.files | to_entries[] | select(.key | endswith("/query.py") or endswith("/test_query.py")) | [.key, .value.missing_lines, .value.missing_branches]' /tmp/$rev.cov
           done
+          diff -U0 /tmp/{before,after}.counts || true
           diff -u /tmp/{before,after}.lint
           git diff --exit-code
       - name: Formatting and lint
