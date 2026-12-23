@@ -38,6 +38,15 @@ jobs:
           tail -30 /tmp/repro
           cp /tmp/fixed.py sqlalchemy_bigquery/base.py
           grep -q 'argument to unnest must have an ARRAY type' /tmp/repro
+      - name: Reproduce rewritten array on original PR
+        run: |
+          git show 827bb6e7c3963cdffa0e4447e83278d3b38a777c:packages/sqlalchemy-bigquery/sqlalchemy_bigquery/base.py > sqlalchemy_bigquery/base.py
+          stat=0
+          python -m pytest -q tests/unit/test_sqlalchemy_bigquery.py -k checks_replaced_argument >/tmp/rewrite 2>&1 || stat=$?
+          cp /tmp/fixed.py sqlalchemy_bigquery/base.py
+          tail -20 /tmp/rewrite
+          test "$stat" = 1
+          grep -Fq "DID NOT RAISE" /tmp/rewrite
       - name: Check package style
         if: always()
         run: |
