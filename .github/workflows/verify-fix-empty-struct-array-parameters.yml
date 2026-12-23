@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 5
+          fetch-depth: 8
           persist-credentials: false
           sparse-checkout: packages/google-cloud-bigquery
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -45,6 +45,17 @@ jobs:
           cat /tmp/before
           cp /tmp/fixed.py google/cloud/bigquery/query.py
           grep -Fq 'Missing detailed struct item type info' /tmp/before
+          python /tmp/roundtrip.py
+          cat >>/tmp/roundtrip.py <<'PY'
+          resource = param.to_api_repr()
+          resource["parameterValue"] = None
+          assert bigquery.ArrayQueryParameter.from_api_repr(resource).to_api_repr() == param.to_api_repr()
+          PY
+          git show a21cdb87765c6aa740d569a08542bed8f6627e2d:packages/google-cloud-bigquery/google/cloud/bigquery/query.py > google/cloud/bigquery/query.py
+          if python /tmp/roundtrip.py > /tmp/review 2>&1; then exit 1; fi
+          cat /tmp/review
+          cp /tmp/fixed.py google/cloud/bigquery/query.py
+          grep -Fq "AttributeError: 'NoneType' object has no attribute 'get'" /tmp/review
           python /tmp/roundtrip.py
           git diff --exit-code
       - name: Compare package coverage and import diagnostics
